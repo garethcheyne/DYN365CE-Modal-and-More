@@ -54,6 +54,10 @@ interface LookupFluentUiProps {
      * or nothing to leave the value unchanged. The footer shows it only when this is set.
      */
     onAdvanced?: (searchText: string) => Promise<LookupOption | null | void> | LookupOption | null | void;
+    /** What opens the selected record from its value (default double-click); 'none' turns it off */
+    openRecordOn?: 'doubleClick' | 'click' | 'none';
+    /** Opens the selected record. Without it nothing opens. */
+    onOpenRecord?: (option: LookupOption) => void;
 }
 
 /**
@@ -119,7 +123,9 @@ export const LookupFluentUi: React.FC<LookupFluentUiProps> = ({
     required = false,
     onNew,
     newLabel = 'New',
-    onAdvanced
+    onAdvanced,
+    openRecordOn = 'doubleClick',
+    onOpenRecord
 }) => {
     const sharedStyles = useSharedStyles();
     const footerStyles = useLookupFooterStyles();
@@ -223,9 +229,12 @@ export const LookupFluentUi: React.FC<LookupFluentUiProps> = ({
             icon: isPersonaTable
                 ? <Avatar name={option.name || text} size={16} color="colorful" aria-hidden />
                 : (tableIcon ?? undefined),
+            // The record, so its value can open it (onOpenRecord)
+            entityName: option.entityType || entityName,
+            recordId: option.id,
             data: option
         };
-    }, [visibleColumns, tableIcon, isPersonaTable]);
+    }, [visibleColumns, tableIcon, isPersonaTable, entityName]);
 
     const selectedExtendedOption = React.useMemo(() => {
         if (!selectedOption) return null;
@@ -534,6 +543,8 @@ export const LookupFluentUi: React.FC<LookupFluentUiProps> = ({
                 }
                 placeholder={placeholder || `Look for ${fieldName}`}
                 restPlaceholder="---"
+                openRecordOn={onOpenRecord ? openRecordOn : 'none'}
+                onRecordClick={onOpenRecord ? (option: any) => onOpenRecord(option.data as LookupOption) : undefined}
                 onBrowse={() => setBrowsing(true)}
                 loading={loading}
                 clearable

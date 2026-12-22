@@ -205,6 +205,16 @@ interface FieldConfig {
      * same table, columns and OData filter. Off by default; not shown for FetchXML filters.
      */
     advancedLookup?: boolean;
+    /**
+     * Opening the selected record from a lookup field's value, as a native lookup. Default:
+     * double-click opens it in a Dynamics dialog over the page, with this dialog hidden until it
+     * closes. `target: 'newTab'` opens a new tab and `'sameWindow'` leaves the page (and this
+     * dialog). `on: 'click'` opens on a single click. `false` turns it off.
+     */
+    openRecord?: false | {
+        on?: 'doubleClick' | 'click';
+        target?: 'dialog' | 'newTab' | 'sameWindow';
+    };
     startDate?: Date;
     endDate?: Date;
     dateFormat?: string;
@@ -535,6 +545,11 @@ declare class Modal implements ModalInstance {
      * window, and the dialog comes back, with whatever the window returned, when it closes.
      */
     private whileHostWindowOpen;
+    /**
+     * Open a lookup field's selected record (field.openRecord). A Dynamics dialog is drawn in the
+     * page's base layer, under this dialog, so this dialog is hidden until it closes.
+     */
+    private openLookupRecord;
     /** Advanced lookup is opt-in, and needs a table and an OData filter if any (the dialog cannot apply FetchXML) */
     private canOpenAdvancedLookup;
     /** Footer "Advanced" of a lookup field: the full lookup dialog, resolving to the chosen record */

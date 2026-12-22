@@ -307,6 +307,35 @@ export class Modal implements ModalInstance {
     }
   }
 
+  /**
+   * Open a lookup field's selected record (field.openRecord). A Dynamics dialog is drawn in the
+   * page's base layer, under this dialog, so this dialog is hidden until it closes.
+   */
+  private async openLookupRecord(field: FieldConfig, record: any): Promise<void> {
+    const Xrm = (window as any).Xrm;
+    const entityName = record?.entityType || field.entityName;
+    const entityId = String(record?.id || '').replace(/[{}]/g, '');
+    if (!entityName || !entityId) return;
+    const target = (field.openRecord || undefined)?.target ?? 'dialog';
+
+    if (!Xrm?.Navigation) {
+      console.warn(...UILIB, `[Lookup] Xrm.Navigation is not available: cannot open ${entityName} ${entityId}`);
+      return;
+    }
+    try {
+      if (target === 'dialog' && Xrm.Navigation.navigateTo) {
+        await this.whileHostWindowOpen(() => Xrm.Navigation.navigateTo(
+          { pageType: 'entityrecord', entityName, entityId },
+          { target: 2, position: 1, width: { value: 80, unit: '%' }, height: { value: 80, unit: '%' } }
+        ));
+        return;
+      }
+      await Xrm.Navigation.openForm({ entityName, entityId, openInNewWindow: target !== 'sameWindow' });
+    } catch (error) {
+      console.error(...UILIB, `[Lookup] Could not open ${entityName} ${entityId}`, error);
+    }
+  }
+
   /** Advanced lookup is opt-in, and needs a table and an OData filter if any (the dialog cannot apply FetchXML) */
   private canOpenAdvancedLookup(field: FieldConfig): boolean {
     if (!field.advancedLookup || !field.entityName) return false;
@@ -1442,6 +1471,8 @@ export class Modal implements ModalInstance {
             onNew: field.newRecord ? (text: string) => this.runLookupNew(field, text) : undefined,
             newLabel: typeof field.newRecord === 'object' ? field.newRecord.label : undefined,
             onAdvanced: this.canOpenAdvancedLookup(field) ? (text: string) => this.openAdvancedLookup(field, text) : undefined,
+            openRecordOn: field.openRecord === false ? 'none' : (field.openRecord?.on ?? 'doubleClick'),
+            onOpenRecord: field.openRecord === false ? undefined : (record: any) => this.openLookupRecord(field, record),
             onChange: (selected: any) => {
               const normalizedSelected = this.normalizeLookupValue(selected, field);
               setSelectedLookup(normalizedSelected);

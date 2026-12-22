@@ -178,6 +178,16 @@ export interface FieldConfig {
      * same table, columns and OData filter. Off by default; not shown for FetchXML filters.
      */
     advancedLookup?: boolean;
+    /**
+     * Opening the selected record from a lookup field's value, as a native lookup. Default:
+     * double-click opens it in a Dynamics dialog over the page, with this dialog hidden until it
+     * closes. `target: 'newTab'` opens a new tab and `'sameWindow'` leaves the page (and this
+     * dialog). `on: 'click'` opens on a single click. `false` turns it off.
+     */
+    openRecord?: false | {
+        on?: 'doubleClick' | 'click';
+        target?: 'dialog' | 'newTab' | 'sameWindow';
+    };
     startDate?: Date;
     endDate?: Date;
     // Date field display
