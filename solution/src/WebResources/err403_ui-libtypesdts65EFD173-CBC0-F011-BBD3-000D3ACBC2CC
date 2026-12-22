@@ -473,6 +473,8 @@ declare class Modal implements ModalInstance {
     private overlay;
     private container;
     private modal;
+    /** Set while a Dynamics window (quick create) is open over this dialog: see whileHostWindowOpen */
+    private hiddenForHost;
     private header;
     private body;
     private footer;
@@ -524,6 +526,15 @@ declare class Modal implements ModalInstance {
     private toLookupOption;
     /** Footer "New" of a lookup field: a custom action, or the table's quick create form */
     private runLookupNew;
+    /**
+     * Run a Dynamics window, such as the quick create panel, with this dialog out of the way.
+     *
+     * Dynamics draws its side panels in the page's base layer (no z-index of their own),
+     * so no z-index puts this dialog under the panel and still over the form. Instead the
+     * dialog and its overlay are hidden while the window is open, Escape is left to the
+     * window, and the dialog comes back, with whatever the window returned, when it closes.
+     */
+    private whileHostWindowOpen;
     /** Advanced lookup is opt-in, and needs a table and an OData filter if any (the dialog cannot apply FetchXML) */
     private canOpenAdvancedLookup;
     /** Footer "Advanced" of a lookup field: the full lookup dialog, resolving to the chosen record */

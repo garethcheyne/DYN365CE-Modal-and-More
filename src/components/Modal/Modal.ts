@@ -69,6 +69,8 @@ export class Modal implements ModalInstance {
   private overlay: HTMLElement | null = null;
   private container: HTMLElement | null = null;
   private modal: HTMLElement | null = null;
+  /** Set while a Dynamics window (quick create) is open over this dialog: see whileHostWindowOpen */
+  private hiddenForHost = false;
   private header: HTMLElement | null = null;
   private body: HTMLElement | null = null;
   private footer: HTMLElement | null = null;
@@ -278,8 +280,31 @@ export class Modal implements ModalInstance {
       console.warn(...UILIB, `[Lookup] Xrm.Navigation is not available: cannot create a ${field.entityName}`);
       return null;
     }
-    const result = await Xrm.Navigation.openForm({ entityName: field.entityName, useQuickCreateForm: true });
+    const result = await this.whileHostWindowOpen<any>(() =>
+      Xrm.Navigation.openForm({ entityName: field.entityName, useQuickCreateForm: true })
+    );
     return this.toLookupOption(field, result?.savedEntityReference?.[0]);
+  }
+
+  /**
+   * Run a Dynamics window, such as the quick create panel, with this dialog out of the way.
+   *
+   * Dynamics draws its side panels in the page's base layer (no z-index of their own),
+   * so no z-index puts this dialog under the panel and still over the form. Instead the
+   * dialog and its overlay are hidden while the window is open, Escape is left to the
+   * window, and the dialog comes back, with whatever the window returned, when it closes.
+   */
+  private async whileHostWindowOpen<T>(run: () => Promise<T>): Promise<T> {
+    const parts = [this.overlay, this.container].filter((el): el is HTMLElement => !!el);
+    const previous = parts.map(el => el.style.visibility);
+    parts.forEach(el => { el.style.visibility = 'hidden'; });
+    this.hiddenForHost = true;
+    try {
+      return await run();
+    } finally {
+      this.hiddenForHost = false;
+      parts.forEach((el, i) => { el.style.visibility = previous[i]; });
+    }
   }
 
   /** Advanced lookup is opt-in, and needs a table and an OData filter if any (the dialog cannot apply FetchXML) */
@@ -2559,7 +2584,7 @@ export class Modal implements ModalInstance {
   };
 
   private handleEscapeKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && this.options.allowEscapeClose) {
+    if (e.key === 'Escape' && this.options.allowEscapeClose && !this.hiddenForHost) {
       this.close();
     }
   };
