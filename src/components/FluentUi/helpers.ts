@@ -2,10 +2,25 @@
  * Fluent UI Helper Utilities
  */
 
-import { React, createRoot, flushSync, type Root } from './React';
-import { FluentProvider, defaultTheme, type Theme } from './Provider';
-import { createDOMRenderer, RendererProvider } from '@fluentui/react-components';
+import { React, createRoot, createPortal, flushSync, type Root } from './React';
+import { FluentProvider, adoptHostTheme, defaultTheme, type Theme } from './Provider';
+import { createDOMRenderer, RendererProvider, useFocusVisible } from '@fluentui/react-components';
 import { getTargetDocument } from '../../utils/dom';
+import { UILIB } from '../Logger/Logger';
+
+// React restarts useId in every root, so without a prefix every FluentProvider in every
+// uiLib root gets the same id and shares one theme <style> tag. When any root unmounts it
+// empties that tag and the other roots lose their theme tokens (no borders, colours or
+// spacing). A per-load random part keeps prefixes unique when uiLib is loaded in several
+// frames that render into the same document.
+const ROOT_PREFIX = `uilib${Math.random().toString(36).slice(2, 8)}`;
+let rootCount = 0;
+
+/** Creates a React root whose useId values can't collide with any other root's. */
+export function createUiLibRoot(container: Element | DocumentFragment): Root {
+  rootCount += 1;
+  return createRoot(container, { identifierPrefix: `${ROOT_PREFIX}x${rootCount}` });
+}
 
 /**
  * Cache for DOM renderers by document
@@ -82,9 +97,12 @@ export function createFluentProvider(
   children: React.ReactElement,
   theme: Theme = defaultTheme,
   targetDocument?: Document,
-  providerStyle?: React.CSSProperties
+  providerStyle?: React.CSSProperties,
+  providerRef?: React.Ref<HTMLDivElement>
 ): React.ReactElement {
   const doc = targetDocument || getTargetDocument();
+  // Take the host's own token values before the first uiLib provider renders
+  adoptHostTheme(doc);
   const renderer = getSharedRenderer(doc);
 
   // Wrap with RendererProvider first, then FluentProvider
@@ -97,13 +115,36 @@ export function createFluentProvider(
   const fluentProviderElement = React.createElement(FluentProvider, {
     theme,
     targetDocument: doc,
-    style: providerStyle
+    style: providerStyle,
+    ref: providerRef
   }, children);
 
   return React.createElement(
     RendererProvider,
     { renderer, targetDocument: doc, children: fluentProviderElement }
   );
+}
+
+/**
+ * Dynamics 365 creates its own, older tabster core on window.__tabsterInstance
+ * before this library loads. Fluent's tabster reuses that core, and its
+ * getModalizer/getRestorer/getMover/getGroupper/getDeloser register handlers in
+ * core.attrHandlers, which the older core does not have. The first component
+ * that needs one of them (a date picker, for example) then throws while
+ * rendering. Giving the older core an empty map lets those calls succeed; the
+ * older core keeps processing tabster attributes its own way, as it does once
+ * the APIs exist.
+ */
+export function ensureTabsterCompat(targetDocument?: Document | null): void {
+  const win = (targetDocument?.defaultView ?? undefined) as (Window & { __tabsterInstance?: { attrHandlers?: unknown } }) | undefined;
+  const core = win?.__tabsterInstance;
+  if (core && typeof core === 'object' && !(core.attrHandlers instanceof Map)) {
+    try {
+      core.attrHandlers = new Map();
+    } catch {
+      // A frozen or proxied core: leave it alone.
+    }
+  }
 }
 
 /**
@@ -116,9 +157,10 @@ export function mountFluentComponent(
   theme: Theme = defaultTheme,
   providerStyle?: React.CSSProperties
 ): Root {
-  const root = createRoot(container);
+  const root = createUiLibRoot(container);
   // Get the owner document of the container to ensure styles go to the same document
   const targetDoc = container.ownerDocument || getTargetDocument();
+  ensureTabsterCompat(targetDoc);
 
   // Ensure Griffel renderer is ready before rendering
   // This prevents race conditions where components render before CSS is injected
@@ -143,4 +185,155 @@ export function mountFluentComponent(
  */
 export function unmountFluentComponent(root: Root): void {
   root.unmount();
+}
+
+/**
+ * A handle for one component mounted through a FluentPortalHost.
+ * It has the same render/unmount shape as a React Root.
+ */
+export interface FluentPortalHandle {
+  render(component: React.ReactElement): void;
+  unmount(): void;
+}
+
+/**
+ * One React root and one FluentProvider that render any number of components
+ * into separate DOM containers through portals.
+ */
+export interface FluentPortalHost {
+  readonly theme: Theme;
+  mount(
+    container: HTMLElement,
+    component: React.ReactElement,
+    providerStyle?: React.CSSProperties
+  ): FluentPortalHandle;
+  unmount(): void;
+}
+
+interface PortalEntry {
+  key: number;
+  container: HTMLElement;
+  component: React.ReactElement;
+  providerStyle?: React.CSSProperties;
+}
+
+interface PortalSlotProps {
+  entry: PortalEntry;
+  className: string;
+  dir: string;
+  targetDocument: Document;
+}
+
+/**
+ * Keeps an error in one mounted component inside its own container, so the
+ * other components sharing the portal host keep rendering.
+ */
+class PortalErrorBoundary extends React.Component<{ component: React.ReactElement }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error(...UILIB, 'A component failed to render', error);
+  }
+  componentDidUpdate(prev: { component: React.ReactElement }) {
+    if (this.state.failed && prev.component !== this.props.component) this.setState({ failed: false });
+  }
+  render() {
+    return this.state.failed ? null : this.props.component;
+  }
+}
+
+/**
+ * Renders one portal. The wrapper div copies the host FluentProvider's classes,
+ * so the content gets the same theme variables and typography as a FluentProvider
+ * of its own, without inserting another theme <style> tag. Each wrapper is also
+ * a focus-visible scope, as a FluentProvider root is.
+ */
+const PortalSlot = React.memo(function PortalSlot({ entry, className, dir, targetDocument }: PortalSlotProps) {
+  const focusVisibleRef = useFocusVisible<HTMLDivElement>({ targetDocument });
+  return createPortal(
+    React.createElement('div', { ref: focusVisibleRef, className, dir, style: entry.providerStyle },
+      React.createElement(PortalErrorBoundary, { component: entry.component })),
+    entry.container
+  );
+});
+
+/**
+ * Create a portal host: one React root and one FluentProvider for a group of
+ * components (for example every field of a modal) instead of a root and a
+ * FluentProvider each. Every FluentProvider inserts a <style> tag with the whole
+ * theme (about 460 CSS variables), so one provider per group saves that per field.
+ *
+ * mount() renders synchronously, as mountFluentComponent does, so the component's
+ * DOM exists when it returns. Like a new React root, it clears the container first.
+ */
+export function createFluentPortalHost(
+  targetDocument: Document,
+  theme: Theme = defaultTheme
+): FluentPortalHost {
+  ensureTabsterCompat(targetDocument);
+  const hostElement = targetDocument.createElement('div');
+  const root = createUiLibRoot(hostElement);
+  const providerRef = React.createRef<HTMLDivElement>();
+  let entries: PortalEntry[] = [];
+  let setEntries: ((next: PortalEntry[]) => void) | null = null;
+  let nextKey = 0;
+  let disposed = false;
+
+  const Host = () => {
+    const [list, setList] = React.useState(entries);
+    setEntries = setList;
+    // The provider div has rendered before any entry is added, so its classes are known.
+    const provider = providerRef.current;
+    const className = provider?.className || '';
+    const dir = provider?.getAttribute('dir') || 'ltr';
+    return React.createElement(
+      React.Fragment,
+      null,
+      list.map(entry =>
+        React.createElement(PortalSlot, { key: entry.key, entry, className, dir, targetDocument })
+      )
+    );
+  };
+
+  flushSync(() => {
+    root.render(createFluentProvider(React.createElement(Host), theme, targetDocument, { display: 'none' }, providerRef));
+  });
+
+  const update = (next: PortalEntry[]) => {
+    entries = next;
+    if (disposed || !setEntries) return;
+    const set = setEntries;
+    flushSync(() => set(next));
+  };
+
+  return {
+    theme,
+    mount(container, component, providerStyle) {
+      if (disposed) {
+        throw new Error('FluentPortalHost has been unmounted');
+      }
+      // A new React root clears its container on first render; do the same.
+      container.replaceChildren();
+      let entry: PortalEntry = { key: nextKey++, container, component, providerStyle };
+      update([...entries, entry]);
+      return {
+        render(nextComponent) {
+          const replacement = { ...entry, component: nextComponent };
+          update(entries.map(e => (e === entry ? replacement : e)));
+          entry = replacement;
+        },
+        unmount() {
+          update(entries.filter(e => e !== entry));
+        }
+      };
+    },
+    unmount() {
+      if (disposed) return;
+      disposed = true;
+      entries = [];
+      root.unmount();
+    }
+  };
 }

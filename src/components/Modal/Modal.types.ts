@@ -163,8 +163,27 @@ export interface FieldConfig {
         visible?: boolean;              // true = always visible, false = show on expand
     }>;
     filters?: string;                  // OData filter string or FetchXML fragment
+    /**
+     * Lookup footer "+ New", as in a native Dynamics lookup. `true` opens the table's
+     * quick create form and selects the saved record. An object sets the label and/or
+     * replaces the action: `onClick(searchText)` returns the record to select
+     * (`{ id, name, entityType }`) or nothing. Off by default.
+     */
+    newRecord?: boolean | {
+        label?: string;
+        onClick?: (searchText: string) => any;
+    };
+    /**
+     * Lookup footer "Advanced": opens the full lookup dialog (uiLib.Lookup) with the
+     * same table, columns and OData filter. Off by default; not shown for FetchXML filters.
+     */
+    advancedLookup?: boolean;
     startDate?: Date;
     endDate?: Date;
+    // Date field display
+    dateFormat?: string;        // e.g. 'dd MMM yyyy', 'yyyy-MM-dd'; 'short' (default) or 'long' use the user's D365 formats
+    firstDayOfWeek?: number;    // 0 = Sunday ... 6 = Saturday; default: the user's D365 setting
+    allowTextInput?: boolean;   // Let users type a date in the display format (default: false)
     entityTypes?: string[];
     allowMultiSelect?: boolean;
     callback?: (selected: any[]) => void;
@@ -230,7 +249,7 @@ export interface ModalButtonConfig {
     isDestructive?: boolean;
     id?: string;
     requiresValidation?: boolean;  // If true, button is disabled until all required fields are valid
-    validateAllSteps?: boolean;    // For wizards: defaults to true (validates ALL steps). Set to false to only validate current step.
+    validateAllSteps?: boolean;    // For wizards: defaults to false (validates the current step only). Set to true, e.g. on Finish, to validate every step.
 }
 
 export class ModalButton {
@@ -242,6 +261,10 @@ export class ModalButton {
     isDestructive: boolean;
     requiresValidation: boolean;
     validateAllSteps: boolean;
+    /** Set by getButton().hide()/show(); kept so a call made before the footer renders still applies. */
+    hidden: boolean = false;
+    /** Set by getButton().setDisabled(); kept so a call made before the footer renders still applies. */
+    disabled: boolean = false;
 
     constructor(
         labelOrConfig: string | ModalButtonConfig,

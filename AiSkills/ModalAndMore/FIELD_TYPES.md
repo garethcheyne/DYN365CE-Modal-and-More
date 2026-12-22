@@ -43,7 +43,10 @@ Standard single-line text input.
 
 ## Email (`type: 'email'`)
 
-Email input with browser-level validation hint.
+Email input. The format is checked as the user types (`name@domain.tld`); an
+invalid address shows "Please enter a valid email address" and keeps buttons with
+`requiresValidation: true` disabled. `type: 'tel'` (at least 7 digits) and
+`type: 'url'` are checked the same way.
 
 ```javascript
 { id: 'email', type: 'email', label: 'Email', placeholder: 'user@example.com', required: true }
@@ -129,13 +132,30 @@ Multi-line text input.
 
 ## Date (`type: 'date'`)
 
-Fluent UI DatePicker.
+Fluent UI DatePicker. Inside Dynamics 365 it follows the user's date settings:
+the short date format (for example `d/MM/yyyy`), the first day of the week, and
+month and day names. Outside D365 it uses the browser locale.
 
 ```javascript
 { id: 'startDate', type: 'date', label: 'Start Date', value: new Date() }
+
+// Choose the display format per field
+{ id: 'installDate', type: 'date', label: 'Install date',
+  dateFormat: 'dd MMM yyyy',      // 05 Jan 2027
+  firstDayOfWeek: 1,              // Monday (0 = Sunday ... 6 = Saturday)
+  allowTextInput: true,           // let users type "15/3/2027" or "15 March 2027"
+  startDate: new Date(),          // earliest selectable date
+  value: '2027-01-05' }           // a Date, or 'yyyy-MM-dd' (taken as a local date)
 ```
 
-**Value type:** `Date | null`
+`dateFormat` tokens (the .NET tokens D365 uses): `d` `dd` (day), `ddd` `dddd` (day
+name), `M` `MM` (month), `MMM` `MMMM` (month name), `yy` `yyyy` (year), and
+`'quoted text'`. `'short'` (default) and `'long'` use the user's D365 short and
+long date formats. With a numeric format the placeholder shows the format, as
+D365 does.
+
+**Value type:** `Date | null` (local midnight of the chosen day)
+**Extra properties:** `dateFormat`, `firstDayOfWeek`, `allowTextInput`, `startDate`, `endDate`
 
 ---
 
@@ -151,6 +171,9 @@ Dropdown selector with optional badge display mode.
 ```
 
 ### Label/value object options
+
+The label is shown; the value is what `getFieldValues()`, `onChange` and
+`visibleWhen` see. `value` and `setFieldValue()` accept the value or the label.
 
 ```javascript
 { id: 'priority', type: 'select', label: 'Priority',
@@ -183,6 +206,19 @@ Dropdown selector with optional badge display mode.
 ```
 
 **Value type:** `string`  
+### Multiple selection
+
+```javascript
+{ id: 'groups', type: 'select', label: 'Groups', multiSelect: true,
+  options: [{ label: 'Kitchen', value: 'k' }, { label: 'Laundry', value: 'l' }],
+  value: ['k'] }                       // returns ['k', 'l'] etc.
+
+// Works with badges too: each badge toggles
+{ id: 'rooms', type: 'select', label: 'Rooms', multiSelect: true, displayMode: 'badges',
+  options: ['Kitchen', 'Laundry', 'Outdoor'] }
+```
+
+**Value type:** `string` (the option value; option set values as strings, e.g. `'2'`), or `string[]` with `multiSelect`  
 **Display modes:** `'dropdown'` (default), `'badges'`  
 **Extra properties:** `options`, `displayMode`, `optionSet`, `multiSelect`
 
@@ -195,6 +231,9 @@ Boolean checkbox in D365 native style.
 ```javascript
 { id: 'acceptTerms', type: 'checkbox', label: 'I accept the terms', value: false }
 ```
+
+A **required** checkbox must be ticked: until it is, buttons with
+`requiresValidation: true` stay disabled. Use it for confirmations.
 
 **Value type:** `boolean`
 
@@ -277,12 +316,58 @@ modal.setFieldValue('salesperson', formContext.getAttribute('ownerid')?.getValue
 - `entityDisplayName` — display name override (auto-fetched from D365 metadata if omitted)
 - `lookupColumns` — `string[]` or `{ attribute, label?, visible? }[]`
 - `filters` — OData filter string or FetchXML fragment
+- `newRecord` — footer **+ New** (off by default). `true` opens the table's quick create form and selects the saved record; `{ label, onClick }` sets the label and/or replaces the action
+- `advancedLookup` — footer **Advanced** (off by default; `true` to show it): opens the full lookup dialog (`uiLib.Lookup`). Not shown when `filters` is FetchXML, which the dialog cannot apply
 
 **Column display behavior:**
 - String format (`['name', 'city']`): shows values only
 - Object with label (`[{ attribute: 'name', label: 'Name' }]`): shows "Label: value"
-- First column = primary text (bold, 14px)
-- Second column = subtitle (gray, 12px)
+- First column = primary text (regular, 14px); second column = subtitle (gray, 12px)
+- The typed search text is shown in **bold** in both, as in Dynamics
+- Columns with `visible: false` appear when the row's chevron is expanded
+
+### Lookup header and footer
+
+The dropdown matches a native Dynamics lookup:
+
+- **No header.** A single-table lookup in Dynamics has none, so the inline lookup shows none.
+- **Footer:** **+ New** on the left (with `newRecord`) and an underlined **Advanced** on the right (with `advancedLookup: true`), above a full-width divider. There is no result count, and no footer when neither is on.
+- With no matches it says "No records found." ("No records found. Create a new record." when New is on).
+
+```javascript
+{
+  id: 'endCustomer', type: 'lookup', label: 'End customer',
+  entityName: 'contact',
+  lookupColumns: [
+    { attribute: 'fullname', label: 'Name' },
+    { attribute: 'emailaddress1', label: 'Email' }
+  ],
+  filters: 'statecode eq 0',
+  newRecord: { label: 'New Contact' },  // or true for "New"; omit for no New
+  advancedLookup: true                  // show Advanced; omit for no Advanced
+}
+```
+
+**New:** with `newRecord: true` (or only a `label`), uiLib opens `Xrm.Navigation.openForm({ entityName, useQuickCreateForm: true })` and selects the saved record. To do something else, give `onClick(searchText)`; return the record to select (`{ id, name, entityType }`), or nothing to leave the value as it is:
+
+```javascript
+newRecord: {
+  label: 'New Contact',
+  onClick: async (searchText) => {
+    const result = await Xrm.Navigation.openForm({
+      entityName: 'contact', useQuickCreateForm: true
+    }, { lastname: searchText });
+    const ref = result?.savedEntityReference?.[0];
+    return ref ? { id: ref.id, name: ref.name, entityType: 'contact' } : null;
+  }
+}
+```
+
+**Advanced:** opens `uiLib.Lookup` titled "Look up <entityDisplayName or label>", with the field's `lookupColumns` as its columns (each `label` becomes the column header), its OData `filters`, and the typed text as the search. The chosen record fills the field.
+
+Either action closes the dropdown first, and the selection fires the field's `onChange` as a normal pick does.
+
+**Loading:** the lookup queries D365 the first time its dropdown opens (not when the modal opens), and then on typing (300 ms after the last key). If a query fails inside D365 it shows no records and logs an error; sample records appear only outside D365 (local pages without `Xrm`).
 
 **Polymorphic lookups (Account OR Contact):**
 

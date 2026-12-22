@@ -24,6 +24,8 @@ import type {
   QueryBuilderOpenResult
 } from './Modal.types';
 import { ModalButton } from './Modal.types';
+import { optionsFromXrmOptionSet } from '../../utils/option-set';
+import { toLocalDate } from '../../utils/date-format';
 import { getTargetDocument, getD365ApiMode } from '../../utils/dom';
 import { UILIB } from '../Logger/Logger';
 import { fetchOptionSet as directFetchOptionSet } from '../../utils/d365-web-api';
@@ -38,6 +40,8 @@ import {
   TableFluentUi,
   InputFluentUi,
   DropdownFluentUi,
+  normalizeDropdownOptions,
+  resolveDropdownValues,
   AddressLookupFluentUi,
   LookupFluentUi,
   FileUploadFluentUi,
@@ -49,11 +53,13 @@ import {
   PopoverSurface,
   mountFluentComponent,
   unmountFluentComponent,
+  createFluentPortalHost,
   defaultTheme,
 } from '../FluentUi';
-import type { Root } from '../FluentUi';
-import { FluentProvider, webLightTheme } from '@fluentui/react-components';
+import type { Root, FluentPortalHost, FluentPortalHandle } from '../FluentUi';
+import { FluentProvider } from '@fluentui/react-components';
 import { QueryBuilder } from 'fluentui-extended';
+import { Lookup as LookupDialog } from '../Lookup/Lookup';
 import type { QueryBuilderApplyResult } from 'fluentui-extended';
 
 /**
@@ -91,6 +97,7 @@ export class Modal implements ModalInstance {
   private initPromise: Promise<void>; // Promise that resolves when modal initialization is complete
   private updateButtonStatesTimer: number | null = null; // Debounce timer for button state updates
   private reactRoots: Root[] = []; // Track all React roots for cleanup on close
+  private portalHost: FluentPortalHost | null = null; // One React root and FluentProvider for the modal's components
 
   constructor(options: ModalOptions) {
     this.options = {
@@ -212,20 +219,96 @@ export class Modal implements ModalInstance {
   }
 
   /**
-   * Mount a React component and track the root for cleanup on close.
-   * Wraps mountFluentComponent to ensure all React roots created within
-   * the modal are properly unmounted when the modal closes — critical for
-   * components that use portals (e.g., Lookup's Popover dropdown).
+   * Mount a React component into a container of the modal.
+   * All components of a modal share one React root and one FluentProvider
+   * (a portal host), rather than a root and a provider each: every provider
+   * inserts a <style> tag with the whole theme. The host is unmounted when the
+   * modal closes, which also removes portaled popups such as Lookup's dropdown.
+   * A component with a different theme gets a root of its own.
    */
   private mountComponent(
     container: HTMLElement,
     component: React.ReactElement,
     theme = defaultTheme,
     providerStyle?: React.CSSProperties
-  ): Root {
-    const root = mountFluentComponent(container, component, theme, providerStyle);
-    this.reactRoots.push(root);
-    return root;
+  ): Root | FluentPortalHandle {
+    if (theme !== defaultTheme) {
+      const root = mountFluentComponent(container, component, theme, providerStyle);
+      this.reactRoots.push(root);
+      return root;
+    }
+    if (!this.portalHost) {
+      this.portalHost = createFluentPortalHost(container.ownerDocument || getTargetDocument(), theme);
+    }
+    return this.portalHost.mount(container, component, providerStyle);
+  }
+
+  /** Lookup columns of a field as { attribute, label } */
+  private getLookupColumnList(field: FieldConfig): Array<{ attribute: string; label?: string }> {
+    return (field.lookupColumns || ['name']).map(col =>
+      typeof col === 'string' ? { attribute: col } : { attribute: col.attribute, label: col.label }
+    );
+  }
+
+  /** Turn a record reference into the option shape the inline lookup selects */
+  private toLookupOption(field: FieldConfig, ref: any, attributes: Record<string, any> = {}): any {
+    if (!ref?.id) return null;
+    const columns: Record<string, string> = {};
+    for (const col of this.getLookupColumnList(field)) {
+      const value = attributes[col.attribute];
+      columns[col.attribute] = value == null ? '' : String(value);
+    }
+    return {
+      id: String(ref.id).replace(/[{}]/g, '').toLowerCase(),
+      name: ref.name || '',
+      entityType: ref.entityType || field.entityName,
+      columns,
+      record: attributes,
+    };
+  }
+
+  /** Footer "New" of a lookup field: a custom action, or the table's quick create form */
+  private async runLookupNew(field: FieldConfig, searchText: string): Promise<any> {
+    const custom = typeof field.newRecord === 'object' ? field.newRecord.onClick : undefined;
+    if (custom) {
+      return this.toLookupOption(field, await custom(searchText));
+    }
+    const Xrm = (window as any).Xrm;
+    if (!Xrm?.Navigation?.openForm) {
+      console.warn(...UILIB, `[Lookup] Xrm.Navigation is not available: cannot create a ${field.entityName}`);
+      return null;
+    }
+    const result = await Xrm.Navigation.openForm({ entityName: field.entityName, useQuickCreateForm: true });
+    return this.toLookupOption(field, result?.savedEntityReference?.[0]);
+  }
+
+  /** Advanced lookup is opt-in, and needs a table and an OData filter if any (the dialog cannot apply FetchXML) */
+  private canOpenAdvancedLookup(field: FieldConfig): boolean {
+    if (!field.advancedLookup || !field.entityName) return false;
+    const filters = field.filters || '';
+    return !filters.includes('<filter') && !filters.includes('<condition');
+  }
+
+  /** Footer "Advanced" of a lookup field: the full lookup dialog, resolving to the chosen record */
+  private openAdvancedLookup(field: FieldConfig, searchText: string): Promise<any> {
+    return new Promise(resolve => {
+      LookupDialog.open({
+        entity: field.entityName!,
+        title: `Look up ${field.entityDisplayName || field.label || 'records'}`,
+        tableColumns: this.getLookupColumnList(field).map(col => ({
+          id: col.attribute,
+          header: col.label || col.attribute,
+          sortable: true,
+        })),
+        filters: field.filters || undefined,
+        defaultSearchTerm: searchText || undefined,
+        onSelect: (records) => {
+          const record = records[0];
+          resolve(record ? this.toLookupOption(field, record, record.attributes) : null);
+        },
+        onCancel: () => resolve(null),
+      });
+    });
   }
 
   /**
@@ -260,12 +343,8 @@ export class Modal implements ModalInstance {
           return [];
         }
 
-        const optionSet = attributeMetadata.OptionSet.Options;
-        for (const option of optionSet) {
-          options.push({
-            label: option.Label,
-            value: option.Value.toString()
-          });
+        for (const option of optionsFromXrmOptionSet(attributeMetadata.OptionSet)) {
+          options.push({ label: option.label, value: String(option.value) });
         }
       } else if (apiMode === 'direct') {
         // ---- Direct REST API path (pop-out / broken Xrm) ----
@@ -1324,7 +1403,7 @@ export class Modal implements ModalInstance {
           return React.createElement(LookupFluentUi, {
             id: field.id,
             label: field.label,
-            placeholder: field.placeholder || 'Search...',
+            placeholder: field.placeholder,
             tooltip: field.tooltip,
             orientation: field.orientation || 'horizontal',
             entityName: field.entityName || 'account',
@@ -1335,6 +1414,9 @@ export class Modal implements ModalInstance {
             value: selectedLookup,
             disabled: field.disabled,
             required: field.required,
+            onNew: field.newRecord ? (text: string) => this.runLookupNew(field, text) : undefined,
+            newLabel: typeof field.newRecord === 'object' ? field.newRecord.label : undefined,
+            onAdvanced: this.canOpenAdvancedLookup(field) ? (text: string) => this.openAdvancedLookup(field, text) : undefined,
             onChange: (selected: any) => {
               const normalizedSelected = this.normalizeLookupValue(selected, field);
               setSelectedLookup(normalizedSelected);
@@ -1510,7 +1592,7 @@ export class Modal implements ModalInstance {
                     if (String(value).length > Number(rule.value)) failed = true;
                     break;
                   case 'pattern':
-                    if (rule.value instanceof RegExp && !rule.value.test(String(value))) failed = true;
+                    if (!this.matchesPattern(rule.value, value)) failed = true;
                     break;
                   case 'custom':
                     if (rule.validate && !rule.validate(value)) failed = true;
@@ -1533,10 +1615,12 @@ export class Modal implements ModalInstance {
             setValidationMessage('');
           };
 
-          // Validate on mount (without showing error)
+          // Validate on mount and whenever the value changes, including setFieldValue
+          // (errors show only once the user has touched the field)
           React.useEffect(() => {
-            validateField(textValue, false);
-          }, []);
+            validateField(textValue, touched);
+            this.updateButtonStates();
+          }, [textValue]);
 
           return React.createElement(InputFluentUi, {
             id: field.id,
@@ -1587,17 +1671,26 @@ export class Modal implements ModalInstance {
         const selectWrapper = doc.createElement('div');
         selectWrapper.setAttribute('data-field-id', field.id);
 
-        // Extract option strings
-        const optionStrings = (field.options || []).map(opt =>
-          typeof opt === 'string' ? opt : opt.label
-        );
+        // Options are shown by label and returned by value
+        const selectOptions = normalizeDropdownOptions(field.options || []);
+        const toSelectValue = (raw: any): string | string[] => {
+          const resolved = resolveDropdownValues(raw, selectOptions);
+          return field.multiSelect ? resolved : (resolved[0] ?? '');
+        };
+        const initialSelectValue = toSelectValue(field.value);
+        field.value = initialSelectValue;
 
         const SelectWrapper = () => {
-          const [selectValue, setSelectValue] = React.useState(field.value || '');
+          const [selectValue, setSelectValue] = React.useState<string | string[]>(initialSelectValue);
 
-          // Store setter for external updates
+          // Store setter for external updates (setFieldValue accepts a value or a label)
           React.useEffect(() => {
-            this.fieldSetters.set(field.id, setSelectValue);
+            this.fieldSetters.set(field.id, (next: any) => {
+              const normalized = toSelectValue(next);
+              this.fieldValues.set(field.id, normalized);
+              field.value = normalized;
+              setSelectValue(normalized);
+            });
             return () => { this.fieldSetters.delete(field.id); };
           }, []);
 
@@ -1605,20 +1698,21 @@ export class Modal implements ModalInstance {
             id: field.id,
             label: field.label,
             value: selectValue,
-            options: optionStrings,
+            options: selectOptions,
+            multiSelect: !!field.multiSelect,
             displayMode: field.displayMode || 'dropdown',
             placeholder: field.placeholder || '---',
             required: field.required,
             disabled: field.disabled,
             tooltip: field.tooltip,
             orientation: field.orientation || 'horizontal',
-            onChange: (value: string) => {
+            onChange: (value: string | string[]) => {
               setSelectValue(value);
               this.fieldValues.set(field.id, value);
               field.value = value;
               this.updateFieldVisibility(field.id);
               this.updateButtonStates();
-              
+
               // Call user's onChange callback if provided
               if (field.onChange) {
                 field.onChange(value);
@@ -1630,7 +1724,7 @@ export class Modal implements ModalInstance {
         this.mountComponent(selectWrapper, React.createElement(SelectWrapper), defaultTheme);
         container.appendChild(selectWrapper);
 
-        this.fieldValues.set(field.id, field.value || '');
+        this.fieldValues.set(field.id, initialSelectValue);
 
         return container;
       case 'date':
@@ -1639,14 +1733,8 @@ export class Modal implements ModalInstance {
         dateWrapper.setAttribute('data-field-id', field.id);
 
         // Parse initial date value
-        let initialDate: Date | null = null;
-        if (field.value) {
-          if (field.value instanceof Date) {
-            initialDate = field.value;
-          } else if (typeof field.value === 'string') {
-            initialDate = new Date(field.value);
-          }
-        }
+        // A Date, or a string such as '2026-12-29' (taken as a local date)
+        const initialDate: Date | null = toLocalDate(field.value);
 
         // Create a stateful wrapper component
         const DatePickerWrapper = () => {
@@ -1693,10 +1781,12 @@ export class Modal implements ModalInstance {
             setValidationMessage('');
           };
 
-          // Validate on mount (without showing error)
+          // Validate on mount and whenever the value changes, including setFieldValue
+          // (errors show only once the user has touched the field)
           React.useEffect(() => {
-            validateField(selectedDate, false);
-          }, []);
+            validateField(selectedDate, touched);
+            this.updateButtonStates();
+          }, [selectedDate]);
 
           return React.createElement(DatePickerFluentUi, {
             id: field.id,
@@ -1705,8 +1795,11 @@ export class Modal implements ModalInstance {
             tooltip: field.tooltip,
             required: field.required,
             disabled: field.disabled,
-            placeholder: field.placeholder || 'Select a date...',
+            placeholder: field.placeholder,
             orientation: field.orientation || 'horizontal',
+            dateFormat: field.dateFormat,
+            firstDayOfWeek: field.firstDayOfWeek,
+            allowTextInput: field.allowTextInput,
             validationState: validationState,
             validationMessage: validationMessage,
             minDate: field.startDate,
@@ -2012,7 +2105,7 @@ export class Modal implements ModalInstance {
                     if (String(value).length > Number(rule.value)) failed = true;
                     break;
                   case 'pattern':
-                    if (rule.value instanceof RegExp && !rule.value.test(String(value))) failed = true;
+                    if (!this.matchesPattern(rule.value, value)) failed = true;
                     break;
                   case 'email': {
                     const emailRule = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -2040,10 +2133,12 @@ export class Modal implements ModalInstance {
             setValidationMessage('');
           };
 
-          // Validate on mount (without showing error)
+          // Validate on mount and whenever the value changes, including setFieldValue
+          // (errors show only once the user has touched the field)
           React.useEffect(() => {
-            validateField(inputValue, false);
-          }, []);
+            validateField(inputValue, touched);
+            this.updateButtonStates();
+          }, [inputValue]);
 
           return React.createElement(InputFluentUi, {
             id: field.id,
@@ -2225,8 +2320,8 @@ export class Modal implements ModalInstance {
    * Disables buttons with requiresValidation=true when required fields are invalid
    * 
    * For wizards:
-   * - Default behavior (requiresValidation: true): validates ALL steps
-   * - To validate only current step: set validateAllSteps: false explicitly
+   * - validateAllSteps is false unless set (the Button constructor defaults it): only the current step is validated
+   * - Set validateAllSteps: true on a Finish button to validate every step
    * 
    * Debounced to prevent validation storms from rapid field updates
    */
@@ -2260,9 +2355,9 @@ export class Modal implements ModalInstance {
       let isValid = true;
 
       if (this.options.progress?.enabled && this.options.progress.steps) {
-        // For wizard: default is to validate ALL steps
-        // Set validateAllSteps: false explicitly to only validate current step
-        const shouldValidateAllSteps = btn.validateAllSteps !== false; // Default to true
+        // Button sets validateAllSteps to false unless given, so this validates the current step by default.
+        // validateAllSteps: true validates every step (use it on Finish).
+        const shouldValidateAllSteps = btn.validateAllSteps !== false; // false unless set on the Button
         
         if (shouldValidateAllSteps) {
           // Validate ALL steps (default for wizards with requiresValidation)
@@ -2284,7 +2379,8 @@ export class Modal implements ModalInstance {
       }
 
       console.debug(...UILIB, `[updateButtonStates] Setting ${btn.label} button disabled state to:`, !isValid);
-      setDisabled(!isValid); // Set React state, which updates Fluent UI Button's disabled prop
+      // A button disabled through getButton().setDisabled(true) stays disabled until enabled again.
+      setDisabled(btn.disabled || !isValid); // Set React state, which updates Fluent UI Button's disabled prop
     });
   }
 
@@ -2293,34 +2389,72 @@ export class Modal implements ModalInstance {
    */
   validateAllFields(): boolean {
     if (!this.options.fields) return true;
+    return this.requiredFieldsFilled(this.options.fields);
+  }
 
-    for (const field of this.options.fields) {
+  /**
+   * True when every visible field in the list, including fields nested in groups
+   * and tabs, is valid: required fields have a value and no field has a format or
+   * validation rule error.
+   */
+  private requiredFieldsFilled(fields: FieldConfig[]): boolean {
+    for (const field of fields) {
       // Skip hidden fields
-      if (field.visibleWhen) {
-        const isVisible = this.evaluateVisibilityCondition(field.visibleWhen);
-        if (!isVisible) continue;
+      if (field.visibleWhen && !this.evaluateVisibilityCondition(field.visibleWhen)) continue;
+
+      // Containers (groups, tabs): validate what they hold
+      if (field.fields && field.fields.length > 0) {
+        if (!this.requiredFieldsFilled(field.fields)) return false;
+        if (field.type === 'group' || field.asTabs) continue;
       }
 
-      // Determine if field is required
-      let isRequired = false;
-      
-      if (field.requiredWhen) {
-        isRequired = this.evaluateVisibilityCondition(field.requiredWhen);
-      } else {
-        isRequired = field.required || false;
+      const isRequired = field.requiredWhen
+        ? this.evaluateVisibilityCondition(field.requiredWhen)
+        : !!field.required;
+
+      if (isRequired && this.isRequiredValueMissing(field, this.getFieldValue(field.id))) {
+        return false;
       }
 
-      if (isRequired) {
-        const value = this.getFieldValue(field.id);
-        // Empty values: null, undefined, empty string, empty array
-        if (value === null || value === undefined || value === '' || 
-            (Array.isArray(value) && value.length === 0)) {
-          return false;
-        }
+      // Invalid data (format or validation rule) blocks as well
+      if (this.hasValidationError(field.id)) {
+        return false;
       }
     }
-
     return true;
+  }
+
+  /** True when a format or validation rule error is recorded for the field (not "required" errors, which follow requiredWhen). */
+  private hasValidationError(fieldId: string): boolean {
+    const error = this.fieldValidationErrors.get(fieldId);
+    return !!error && error !== 'Required field is empty';
+  }
+
+  /** A pattern rule value may be a RegExp or a regular expression string. */
+  private matchesPattern(pattern: unknown, value: any): boolean {
+    if (pattern instanceof RegExp) {
+      pattern.lastIndex = 0;
+      return pattern.test(String(value));
+    }
+    if (typeof pattern === 'string' && pattern) {
+      try {
+        return new RegExp(pattern).test(String(value));
+      } catch {
+        console.warn(...UILIB, `Invalid validation pattern: ${pattern}`);
+        return true;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Empty for a required field: null, undefined, an empty string or array,
+   * and for a checkbox anything but ticked (a required checkbox is a confirmation).
+   */
+  private isRequiredValueMissing(field: FieldConfig, value: any): boolean {
+    if (field.type === 'checkbox') return value !== true;
+    return value === null || value === undefined || value === '' ||
+      (Array.isArray(value) && value.length === 0);
   }
 
   private createButton(btn: ModalButton): HTMLElement {
@@ -2343,7 +2477,7 @@ export class Modal implements ModalInstance {
 
     // Use state for disabled to allow dynamic updates
     const ButtonWrapper = () => {
-      const [isDisabled, setIsDisabled] = React.useState(false);
+      const [isDisabled, setIsDisabled] = React.useState(btn.disabled);
 
       // Store setter for external updates
       React.useEffect(() => {
@@ -2371,6 +2505,7 @@ export class Modal implements ModalInstance {
 
     // Mount the Fluent UI button
     this.mountComponent(buttonContainer, React.createElement(ButtonWrapper), defaultTheme);
+    if (btn.hidden) buttonContainer.style.display = 'none';
 
     if (btn.setFocus) {
       setTimeout(() => {
@@ -2570,6 +2705,14 @@ export class Modal implements ModalInstance {
         }
       }
       this.reactRoots = [];
+      if (this.portalHost) {
+        try {
+          this.portalHost.unmount();
+        } catch {
+          // Ignore errors from an already-unmounted host
+        }
+        this.portalHost = null;
+      }
 
       if (this.container?.parentElement) {
         this.container.parentElement.removeChild(this.container);
@@ -2881,13 +3024,16 @@ export class Modal implements ModalInstance {
           const value = this.getFieldValue(field.id);
           console.debug(...UILIB, `${indent}[validateStep] Field ${field.id} is required, value:`, value, `(type: ${typeof value})`);
           
-          // Empty values: null, undefined, empty string, empty array
-          if (value === null || value === undefined || value === '' || 
-              (Array.isArray(value) && value.length === 0)) {
+          if (this.isRequiredValueMissing(field, value)) {
             console.debug(...UILIB, `${indent}[validateStep] ❌ Field ${field.id} is EMPTY and required!`);
             return false;
           }
           console.debug(...UILIB, `${indent}[validateStep] ✅ Field ${field.id} has value`);
+        }
+
+        if (this.hasValidationError(field.id)) {
+          console.debug(...UILIB, `${indent}[validateStep] ❌ Field ${field.id} has invalid data: ${this.fieldValidationErrors.get(field.id)}`);
+          return false;
         }
       }
       return true;
@@ -3109,7 +3255,7 @@ export class Modal implements ModalInstance {
 
     if (!button) return null;
 
-    return new ButtonController(button, this.buttonElements);
+    return new ButtonController(button, this.buttonElements, this.buttonDisabledSetters);
   }
 
   title(title: string): this {
@@ -3207,7 +3353,7 @@ export class Modal implements ModalInstance {
       host,
       React.createElement(
         FluentProvider,
-        { theme: webLightTheme },
+        { theme: defaultTheme },
         React.createElement(QueryBuilder, {
           ...options,
           onSerializedChange: (result: QueryBuilderApplyResult) => {
@@ -3447,10 +3593,18 @@ export class Modal implements ModalInstance {
 class ButtonController {
   private button: ModalButton;
   private buttonElements: Map<ModalButton, HTMLElement>;
+  private disabledSetters: Map<ModalButton, (disabled: boolean) => void>;
 
-  constructor(button: ModalButton, buttonElements: Map<ModalButton, HTMLElement>) {
+  // The footer is built after show() awaits the body, so the element may not exist yet.
+  // Each setter records its state on the ModalButton, and createButton applies it.
+  constructor(
+    button: ModalButton,
+    buttonElements: Map<ModalButton, HTMLElement>,
+    disabledSetters: Map<ModalButton, (disabled: boolean) => void>
+  ) {
     this.button = button;
     this.buttonElements = buttonElements;
+    this.disabledSetters = disabledSetters;
   }
 
   /**
@@ -3478,12 +3632,14 @@ class ButtonController {
    * @returns This ButtonController for chaining
    */
   setDisabled(disabled: boolean): this {
-    const buttonElement = this.buttonElements.get(this.button);
-    if (buttonElement) {
-      const fluentButton = buttonElement.querySelector('button');
-      if (fluentButton) {
-        fluentButton.disabled = disabled;
-      }
+    this.button.disabled = disabled;
+
+    const setDisabled = this.disabledSetters.get(this.button);
+    if (setDisabled) {
+      setDisabled(disabled);
+    } else {
+      const fluentButton = this.buttonElements.get(this.button)?.querySelector('button');
+      if (fluentButton) fluentButton.disabled = disabled;
     }
 
     return this;
@@ -3495,6 +3651,8 @@ class ButtonController {
    * @returns This ButtonController for chaining
    */
   setVisible(visible: boolean): this {
+    this.button.hidden = !visible;
+
     const buttonElement = this.buttonElements.get(this.button);
     if (buttonElement) {
       buttonElement.style.display = visible ? '' : 'none';

@@ -202,12 +202,12 @@ modal.show();
 | `search` | `placeholder` | `string` |
 | `number` | `extraAttributes: { min, max, step }` | `number` |
 | `textarea` | `rows` | `string` |
-| `date` | | `Date \| null` |
-| `select` | `options`, `displayMode: 'badges'` | `string` |
-| `checkbox` | | `boolean` |
+| `date` | `dateFormat` (default: the user's D365 format), `firstDayOfWeek`, `allowTextInput`, `startDate`, `endDate` | `Date \| null` |
+| `select` | `options` (shown by label, returns value), `displayMode: 'badges'`, `multiSelect`, `optionSet` | `string` (`string[]` with `multiSelect`) |
+| `checkbox` | `required: true` means it must be ticked | `boolean` |
 | `switch` | | `boolean` |
 | `range` | `showValue`, `extraAttributes: { min, max, step }` | `number` |
-| `lookup` | `entityName`, `lookupColumns`, `filters` | `object \| null` |
+| `lookup` | `entityName`, `lookupColumns`, `filters`, `newRecord`, `advancedLookup` | `object \| null` |
 | `table` | `tableColumns`, `data`, `selectionMode` | via `onRowSelect` |
 | `file` | `fileUpload: { accept, maxFiles, maxSize }` | `File[]` |
 | `addressLookup` | `addressLookup: { provider, apiKey }` | `object` |
@@ -259,7 +259,7 @@ const wizard = new uiLib.Modal({
   buttons: [
     new uiLib.Button({ label: 'Back', callback: () => { wizard.previousStep(); return false; }, id: 'backBtn' }),
     new uiLib.Button({ label: 'Next', callback: () => { wizard.nextStep(); return false; }, setFocus: true, requiresValidation: true, validateAllSteps: false, id: 'nextBtn' }),
-    new uiLib.Button({ label: 'Finish', callback: () => true, setFocus: true, requiresValidation: true, id: 'finishBtn' })
+    new uiLib.Button({ label: 'Finish', callback: () => true, setFocus: true, requiresValidation: true, validateAllSteps: true, id: 'finishBtn' })
   ]
 });
 wizard.show();
@@ -401,9 +401,12 @@ fields: [
   lookupColumns: ['name', 'accountnumber'],
   filters: 'statecode eq 0',
   placeholder: 'Search...',
-  required: true
+  required: true,
+  newRecord: true,         // footer "+ New" (quick create)
+  advancedLookup: true     // footer "Advanced" (full lookup dialog)
 }
 // Returns: { id, name, subtitle, entityType, record } | null
+// The dropdown has no header, and a footer with New / Advanced when either is on, as a native Dynamics lookup
 
 // Full modal lookup
 new uiLib.Lookup({

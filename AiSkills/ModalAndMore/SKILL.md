@@ -182,7 +182,7 @@ const wizard = new uiLib.Modal({
   buttons: [
     new uiLib.Button({ label: 'Back', callback: () => { wizard.previousStep(); return false; }, id: 'backBtn' }),
     new uiLib.Button({ label: 'Next', callback: () => { wizard.nextStep(); return false; }, setFocus: true, requiresValidation: true, validateAllSteps: false, id: 'nextBtn' }),
-    new uiLib.Button({ label: 'Finish', callback: () => true, setFocus: true, requiresValidation: true, id: 'finishBtn' })
+    new uiLib.Button({ label: 'Finish', callback: () => true, setFocus: true, requiresValidation: true, validateAllSteps: true, id: 'finishBtn' })
   ]
 });
 wizard.show();

@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 
-export { React, createRoot, flushSync };
+export { React, createRoot, createPortal, flushSync };
 export type { Root };

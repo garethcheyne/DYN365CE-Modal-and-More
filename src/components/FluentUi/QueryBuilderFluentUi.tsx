@@ -9,6 +9,7 @@ import {
   QueryBuilderApplyResult,
 } from '../Modal/Modal.types';
 import { UILIB } from '../Logger/Logger';
+import { optionsFromXrmOptionSet } from '../../utils/option-set';
 
 export interface QueryBuilderFluentUiProps extends Omit<QueryBuilderOpenOptions, 'title' | 'width' | 'height' | 'applyButtonText' | 'cancelButtonText' | 'onApply' | 'onCancel'> {
   onStateChange?: (state: QueryBuilderState) => void;
@@ -379,15 +380,8 @@ export const QueryBuilderFluentUi: React.FC<QueryBuilderFluentUiProps> = (props)
             .slice(0, 100)
             .map((attribute: any) => {
               const dataType = dataTypeFromAttribute(attribute);
-              const optionSet = attribute?.OptionSet?.Options;
-              const options = dataType === 'optionset' && Array.isArray(optionSet)
-                ? optionSet
-                    .map((option: any) => ({
-                      label: option?.Label?.UserLocalizedLabel?.Label || option?.Label || String(option?.Value),
-                      value: option?.Value,
-                    }))
-                    .filter((option: any) => option.value !== undefined && option.value !== null)
-                : undefined;
+              const optionSetOptions = dataType === 'optionset' ? optionsFromXrmOptionSet(attribute?.OptionSet) : [];
+              const options = optionSetOptions.length ? optionSetOptions : undefined;
 
               return {
                 id: attribute.LogicalName,

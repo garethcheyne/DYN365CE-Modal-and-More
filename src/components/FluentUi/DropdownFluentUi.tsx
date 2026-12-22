@@ -1,34 +1,69 @@
 /**
  * Fluent UI Dropdown/Select Component Wrapper
  * Uses Field component for consistent layout
- * Supports dropdown and badge display modes
+ * Supports dropdown and badge display modes, single and multiple selection.
+ *
+ * Options are { label, value } pairs: the label is shown, the value is returned.
+ * The component is controlled: what it shows always follows the value prop.
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 import { Dropdown, Option, Field, Button, Tooltip, mergeClasses } from '@fluentui/react-components';
 import { Info16Regular } from '@fluentui/react-icons';
 import type { DropdownProps } from '@fluentui/react-components';
 import { useSharedStyles } from './sharedStyles';
 
+export interface DropdownOption {
+    label: string;
+    value: string;
+}
+
+export type DropdownValue = string | string[];
+
 interface DropdownFluentUiProps {
     id?: string;
     label?: string;
-    value?: string;
-    options: string[];
+    value?: DropdownValue;
+    options: DropdownOption[];
+    multiSelect?: boolean;
     placeholder?: string;
     required?: boolean;
     disabled?: boolean;
     tooltip?: string;
     orientation?: 'horizontal' | 'vertical';
-    displayMode?: 'dropdown' | 'badges';  // New: display as dropdown or badge buttons
-    onChange?: (value: string) => void;
+    displayMode?: 'dropdown' | 'badges';
+    onChange?: (value: DropdownValue) => void;
+}
+
+/** Turns string or { label, value } options into { label, value } pairs with string values. */
+export function normalizeDropdownOptions(options: Array<string | { label: string; value: any }> = []): DropdownOption[] {
+    return options.map(opt =>
+        typeof opt === 'string'
+            ? { label: opt, value: opt }
+            : { label: String(opt.label ?? opt.value ?? ''), value: opt.value === null || opt.value === undefined ? '' : String(opt.value) }
+    );
+}
+
+/**
+ * Resolves a value to option values. A value that matches no option value but
+ * matches an option label is taken as that option (earlier versions stored labels).
+ */
+export function resolveDropdownValues(value: unknown, options: DropdownOption[]): string[] {
+    const raw = Array.isArray(value) ? value : value === null || value === undefined || value === '' ? [] : [value];
+    return raw.map(v => {
+        const s = String(v);
+        if (options.some(o => o.value === s)) return s;
+        const byLabel = options.find(o => o.label === s);
+        return byLabel ? byLabel.value : s;
+    });
 }
 
 export const DropdownFluentUi: React.FC<DropdownFluentUiProps> = ({
     id,
     label,
-    value: initialValue = '',
+    value,
     options = [],
+    multiSelect = false,
     placeholder = 'Select an option',
     required = false,
     disabled = false,
@@ -38,21 +73,23 @@ export const DropdownFluentUi: React.FC<DropdownFluentUiProps> = ({
     onChange,
 }) => {
     const sharedStyles = useSharedStyles();
-    const [selectedValue, setSelectedValue] = useState<string>(initialValue);
+    const selected = resolveDropdownValues(value, options);
+    const labelFor = (v: string) => options.find(o => o.value === v)?.label ?? v;
 
-    const handleChange: DropdownProps['onOptionSelect'] = (_, data) => {
-        const newValue = data.optionText || '';
-        setSelectedValue(newValue);
-        if (onChange) {
-            onChange(newValue);
-        }
+    const emit = (next: string[]) => {
+        onChange?.(multiSelect ? next : (next[0] ?? ''));
     };
 
-    const handleBadgeClick = (option: string) => {
+    const handleOptionSelect: DropdownProps['onOptionSelect'] = (_, data) => {
+        emit(multiSelect ? data.selectedOptions : [data.optionValue ?? '']);
+    };
+
+    const handleBadgeClick = (optionValue: string) => {
         if (disabled) return;
-        setSelectedValue(option);
-        if (onChange) {
-            onChange(option);
+        if (multiSelect) {
+            emit(selected.includes(optionValue) ? selected.filter(v => v !== optionValue) : [...selected, optionValue]);
+        } else {
+            emit([optionValue]);
         }
     };
 
@@ -78,21 +115,22 @@ export const DropdownFluentUi: React.FC<DropdownFluentUiProps> = ({
                 orientation={effectiveOrientation}
                 className={sharedStyles.field}
             >
-                <div className={sharedStyles.badgeContainer}>
-                    {options.map((option, index) => {
-                        const isSelected = selectedValue === option;
+                <div className={sharedStyles.badgeContainer} role={multiSelect ? 'group' : 'radiogroup'}>
+                    {options.map(option => {
+                        const isSelected = selected.includes(option.value);
                         return (
                             <Button
-                                key={index}
+                                key={option.value}
                                 appearance={isSelected ? 'primary' : 'outline'}
                                 disabled={disabled}
-                                onClick={() => handleBadgeClick(option)}
+                                aria-pressed={isSelected}
+                                onClick={() => handleBadgeClick(option.value)}
                                 className={mergeClasses(
                                     sharedStyles.badgeButton,
                                     isSelected ? sharedStyles.badgeButtonSelected : sharedStyles.badgeButtonUnselected
                                 )}
                             >
-                                {option}
+                                {option.label}
                             </Button>
                         );
                     })}
@@ -111,16 +149,18 @@ export const DropdownFluentUi: React.FC<DropdownFluentUiProps> = ({
         >
             <Dropdown
                 id={id}
-                value={selectedValue}
+                multiselect={multiSelect}
+                value={selected.map(labelFor).join(', ')}
+                selectedOptions={selected}
                 placeholder={placeholder}
                 disabled={disabled}
                 appearance="filled-darker"
-                onOptionSelect={handleChange}
+                onOptionSelect={handleOptionSelect}
                 className={sharedStyles.fullWidth}
             >
-                {options.map((option, index) => (
-                    <Option key={index} value={option}>
-                        {option}
+                {options.map(option => (
+                    <Option key={option.value} value={option.value} text={option.label || ' '}>
+                        {option.label}
                     </Option>
                 ))}
             </Dropdown>

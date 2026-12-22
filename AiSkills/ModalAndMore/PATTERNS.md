@@ -265,7 +265,7 @@ const wizard = new uiLib.Modal({
       const data = wizard.getFieldValues();
       console.debug(data);
       return true;
-    }, setFocus: true, requiresValidation: true, id: 'finishBtn' })
+    }, setFocus: true, requiresValidation: true, validateAllSteps: true, id: 'finishBtn' })
   ]
 });
 wizard.show();

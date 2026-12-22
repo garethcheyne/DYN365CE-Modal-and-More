@@ -589,10 +589,22 @@ interface ValidationConfig {
 
 interface ValidationRule {
   type: 'required' | 'email' | 'minLength' | 'maxLength' | 'pattern' | 'custom';
-  value?: any;                   // For minLength/maxLength/pattern
+  value?: any;                   // For minLength/maxLength; for pattern a RegExp or a regex string
   message: string;               // Error message to display
   validate?: (value: any) => boolean;  // For type: 'custom'
 }
+```
+
+Rules run on text, email, tel, url, number, textarea and date fields as the user
+types and when `setFieldValue()` changes the value. A field that fails a rule, or
+an email/tel/url field with an invalid format, shows the message and keeps every
+button with `requiresValidation: true` disabled, so the callback never runs with
+invalid data. Hidden fields (`visibleWhen` false) are not checked.
+
+```javascript
+{ id: 'postcode', type: 'text', label: 'Postcode',
+  validation: { rules: [{ type: 'pattern', value: /^\d{4}$/, message: 'Postcode must be 4 digits' }] } }
+// value: '^\\d{4}$' (a string) works as well
 ```
 
 ```javascript

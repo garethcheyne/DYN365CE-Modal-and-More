@@ -4,16 +4,18 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { createRoot, Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import {
   CheckmarkCircle24Regular,
   ErrorCircle24Regular,
   Warning24Regular,
   Info24Regular,
 } from '@fluentui/react-icons';
-import { FluentProvider, webLightTheme } from '@fluentui/react-components';
+import { FluentProvider } from '@fluentui/react-components';
 import type { ToastOptions, ToastType } from './Toast.types';
 import { UILIB } from '../Logger/Logger';
+import { createUiLibRoot, ensureTabsterCompat } from '../FluentUi/helpers';
+import { adoptHostTheme, defaultTheme } from '../FluentUi/Provider';
 
 interface ToastItem {
   id: string;
@@ -286,9 +288,11 @@ function initToastContainer() {
     targetDoc.body.appendChild(container);
   }
 
-  containerRoot = createRoot(container);
+  ensureTabsterCompat(targetDoc);
+  containerRoot = createUiLibRoot(container);
+  adoptHostTheme(targetDoc);
   containerRoot.render(
-    <FluentProvider theme={webLightTheme}>
+    <FluentProvider theme={defaultTheme}>
       <ToastContainerComponent />
     </FluentProvider>
   );

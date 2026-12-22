@@ -119,6 +119,15 @@ export interface D365EntityMeta {
     UserLocalizedLabel?: { Label: string };
     LocalizedLabels?: Array<{ Label: string }>;
   };
+  /** Names the table's glyph in Dynamics' symbol font (`Account`, `Contact`) */
+  SchemaName?: string;
+  /** A custom table's own icon: the name of an SVG web resource */
+  IconVectorName?: string | null;
+  /** The plural name, as a native lookup heads its results with ("Leads") */
+  DisplayCollectionName?: {
+    UserLocalizedLabel?: { Label: string };
+    LocalizedLabels?: Array<{ Label: string }>;
+  };
   Attributes: Array<{
     LogicalName: string;
     AttributeType: string;
@@ -142,7 +151,7 @@ export async function fetchEntityMetadata(entityName: string): Promise<D365Entit
 
   const data = await apiFetch(
     `EntityDefinitions(LogicalName='${entityName}')`
-    + `?$select=PrimaryIdAttribute,PrimaryNameAttribute,EntitySetName,DisplayName`
+    + `?$select=PrimaryIdAttribute,PrimaryNameAttribute,EntitySetName,DisplayName,DisplayCollectionName,SchemaName,IconVectorName`
     + `&$expand=Attributes($select=LogicalName,AttributeType,DisplayName)`
   );
 
@@ -151,6 +160,9 @@ export async function fetchEntityMetadata(entityName: string): Promise<D365Entit
     PrimaryNameAttribute: data.PrimaryNameAttribute,
     EntitySetName: data.EntitySetName,
     DisplayName: data.DisplayName ?? {},
+    DisplayCollectionName: data.DisplayCollectionName ?? {},
+    SchemaName: data.SchemaName,
+    IconVectorName: data.IconVectorName ?? null,
     Attributes: (data.Attributes ?? []).map((a: any) => ({
       LogicalName: a.LogicalName,
       AttributeType: a.AttributeType,

@@ -190,8 +190,26 @@ interface FieldConfig {
         visible?: boolean;
     }>;
     filters?: string;
+    /**
+     * Lookup footer "+ New", as in a native Dynamics lookup. `true` opens the table's
+     * quick create form and selects the saved record. An object sets the label and/or
+     * replaces the action: `onClick(searchText)` returns the record to select
+     * (`{ id, name, entityType }`) or nothing. Off by default.
+     */
+    newRecord?: boolean | {
+        label?: string;
+        onClick?: (searchText: string) => any;
+    };
+    /**
+     * Lookup footer "Advanced": opens the full lookup dialog (uiLib.Lookup) with the
+     * same table, columns and OData filter. Off by default; not shown for FetchXML filters.
+     */
+    advancedLookup?: boolean;
     startDate?: Date;
     endDate?: Date;
+    dateFormat?: string;
+    firstDayOfWeek?: number;
+    allowTextInput?: boolean;
     entityTypes?: string[];
     allowMultiSelect?: boolean;
     callback?: (selected: any[]) => void;
@@ -261,6 +279,10 @@ declare class ModalButton {
     isDestructive: boolean;
     requiresValidation: boolean;
     validateAllSteps: boolean;
+    /** Set by getButton().hide()/show(); kept so a call made before the footer renders still applies. */
+    hidden: boolean;
+    /** Set by getButton().setDisabled(); kept so a call made before the footer renders still applies. */
+    disabled: boolean;
     constructor(labelOrConfig: string | ModalButtonConfig, callback?: () => void | false | Promise<void | false>, setFocus?: boolean, preventClose?: boolean, isDestructive?: boolean, id?: string, requiresValidation?: boolean, validateAllSteps?: boolean);
     private isButtonConfig;
     private validateLabel;
@@ -479,6 +501,7 @@ declare class Modal implements ModalInstance {
     private initPromise;
     private updateButtonStatesTimer;
     private reactRoots;
+    private portalHost;
     constructor(options: ModalOptions);
     /**
      * Debug logging helper
@@ -487,12 +510,24 @@ declare class Modal implements ModalInstance {
     private getLookupColumnAttributes;
     private normalizeLookupValue;
     /**
-     * Mount a React component and track the root for cleanup on close.
-     * Wraps mountFluentComponent to ensure all React roots created within
-     * the modal are properly unmounted when the modal closes — critical for
-     * components that use portals (e.g., Lookup's Popover dropdown).
+     * Mount a React component into a container of the modal.
+     * All components of a modal share one React root and one FluentProvider
+     * (a portal host), rather than a root and a provider each: every provider
+     * inserts a <style> tag with the whole theme. The host is unmounted when the
+     * modal closes, which also removes portaled popups such as Lookup's dropdown.
+     * A component with a different theme gets a root of its own.
      */
     private mountComponent;
+    /** Lookup columns of a field as { attribute, label } */
+    private getLookupColumnList;
+    /** Turn a record reference into the option shape the inline lookup selects */
+    private toLookupOption;
+    /** Footer "New" of a lookup field: a custom action, or the table's quick create form */
+    private runLookupNew;
+    /** Advanced lookup is opt-in, and needs a table and an OData filter if any (the dialog cannot apply FetchXML) */
+    private canOpenAdvancedLookup;
+    /** Footer "Advanced" of a lookup field: the full lookup dialog, resolving to the chosen record */
+    private openAdvancedLookup;
     /**
      * Initialize modal asynchronously (for D365 option set fetching)
      */
@@ -525,8 +560,8 @@ declare class Modal implements ModalInstance {
      * Disables buttons with requiresValidation=true when required fields are invalid
      *
      * For wizards:
-     * - Default behavior (requiresValidation: true): validates ALL steps
-     * - To validate only current step: set validateAllSteps: false explicitly
+     * - validateAllSteps is false unless set (the Button constructor defaults it): only the current step is validated
+     * - Set validateAllSteps: true on a Finish button to validate every step
      *
      * Debounced to prevent validation storms from rapid field updates
      */
@@ -539,6 +574,21 @@ declare class Modal implements ModalInstance {
      * Validate all fields in the modal (non-wizard)
      */
     validateAllFields(): boolean;
+    /**
+     * True when every visible field in the list, including fields nested in groups
+     * and tabs, is valid: required fields have a value and no field has a format or
+     * validation rule error.
+     */
+    private requiredFieldsFilled;
+    /** True when a format or validation rule error is recorded for the field (not "required" errors, which follow requiredWhen). */
+    private hasValidationError;
+    /** A pattern rule value may be a RegExp or a regular expression string. */
+    private matchesPattern;
+    /**
+     * Empty for a required field: null, undefined, an empty string or array,
+     * and for a checkbox anything but ticked (a required checkbox is a confirmation).
+     */
+    private isRequiredValueMissing;
     private createButton;
     private startDrag;
     private handleDrag;
@@ -615,7 +665,8 @@ declare class Modal implements ModalInstance {
 declare class ButtonController {
     private button;
     private buttonElements;
-    constructor(button: ModalButton, buttonElements: Map<ModalButton, HTMLElement>);
+    private disabledSetters;
+    constructor(button: ModalButton, buttonElements: Map<ModalButton, HTMLElement>, disabledSetters: Map<ModalButton, (disabled: boolean) => void>);
     /**
      * Set button label text
      * @param label - New label text

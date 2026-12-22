@@ -608,53 +608,6 @@ export const TableFluentUi: React.FC<TableFluentUiProps> = ({ config, onSelectio
     return config.isRowSelectable(row);
   }, [config, data]);
 
-  // Handle row selection
-  const handleRowSelect = useCallback((rowIndex: number, checked: boolean) => {
-    // Check if row is selectable
-    if (!isRowSelectableCheck(rowIndex)) {
-      return; // Don't allow selection of disabled rows
-    }
-
-    setSelectedRows(prev => {
-      const newSet = new Set(prev);
-      if (config.selectionMode === 'single') {
-        newSet.clear();
-      }
-      if (checked) {
-        newSet.add(rowIndex);
-      } else {
-        newSet.delete(rowIndex);
-      }
-
-      // Trigger callback
-      if (onSelectionChange) {
-        const selectedData = Array.from(newSet).map(idx => data[idx]);
-        onSelectionChange(selectedData);
-      }
-
-      return newSet;
-    });
-  }, [config.selectionMode, data, onSelectionChange, isRowSelectableCheck]);
-
-  // Handle select all
-  const handleSelectAll = useCallback((checked: boolean) => {
-    setSelectedRows(() => {
-      // Only select rows that are selectable
-      const newSet = checked 
-        ? new Set(data.map((_, idx) => idx).filter(idx => isRowSelectableCheck(idx))) 
-        : new Set<number>();
-
-      if (onSelectionChange) {
-        const selectedData = Array.from(newSet).map(idx => data[idx]);
-        onSelectionChange(selectedData);
-      }
-
-      return newSet;
-    });
-  }, [data, onSelectionChange, isRowSelectableCheck]);
-
-
-
   // Apply filters only (DataGrid handles sorting)
   const filteredData = useMemo(() => {
     let filtered = data;
@@ -1449,7 +1402,10 @@ export const TableFluentUi: React.FC<TableFluentUiProps> = ({ config, onSelectio
     });
 
     return cols;
-  }, [config, data.length, selectedRows, handleSelectAll, handleRowSelect, styles.radioButton, columnOrder, columnFilters, filterInputs, handleMoveLeft, handleMoveRight, handleApplyFilter, handleClearFilter, groupByColumn, toggleGroupExpansion]);
+    // Selection is not a dependency: no cell or header reads it, and rebuilding the
+    // columns on every selection change re-rendered every cell.
+    // ColumnHeaderMenu is defined in this component, so the state it reads is listed here.
+  }, [config.tableColumns, columnOrder, columnFilters, filterInputs, filterOperators, groupByColumn, data, styles, formatCellValue, toggleGroupExpansion, handleMoveLeft, handleMoveRight, handleApplyFilter, handleClearFilter, handleGroupBy, applyColumnWidth, getFilterOperators, getColumnDataType]);
 
   if (data.length === 0) {
     return (
@@ -1479,7 +1435,9 @@ export const TableFluentUi: React.FC<TableFluentUiProps> = ({ config, onSelectio
         selectionMode={config.selectionMode === 'none' ? undefined : config.selectionMode === 'multiple' ? 'multiselect' : 'single'}
         getRowId={getRowId}
         selectedItems={gridSelectedItems}
-        key={`datagrid-${config.tableColumns?.length || 0}-${data.length}-${containerWidth}-${Object.keys(columnWidthOverrides).length}`}
+        // The container width is not part of the key: the sizing options and cell widths
+        // follow it on re-render, and a key change remounted the whole grid on every resize.
+        key={`datagrid-${config.tableColumns?.length || 0}-${data.length}-${Object.keys(columnWidthOverrides).length}`}
         onSelectionChange={(_, selection) => handleGridSelectionChange(new Set(selection.selectedItems))}
         className={styles.dataGrid}
         style={{

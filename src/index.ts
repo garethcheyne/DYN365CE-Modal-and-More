@@ -16,6 +16,7 @@ import { initializeFluentProvider, d365Theme, FluentProvider } from './providers
 import { getTargetDocument } from './utils/dom';
 import { resetRendererIfStale } from './components/FluentUi/helpers';
 import { injectAnimations } from './styles/animations';
+import { startThemeGuard, themeGuardStatus } from './components/FluentUi/themeGuard';
 
 
 
@@ -57,6 +58,9 @@ export function init(executionContext?: any): HealthState {
     
     // Initialize Fluent UI provider for consistent theming
     initializeFluentProvider();
+
+    // Keep out-of-the-box Fluent controls painted when another component removes their theme
+    startThemeGuard(targetDoc);
     
     // Initialize Toast container (custom implementation handles this automatically)
     // No manual container mounting needed
@@ -324,6 +328,12 @@ export function debug(): Record<string, any> {
     report.windowChain = windowChain;
     log('Window chain:', windowChain);
 
+    // --- Fluent theme guard ---
+    try {
+        report.themeGuard = themeGuardStatus(getTargetDocument());
+        log('Theme guard:', report.themeGuard);
+    } catch { /* cross-origin */ }
+
     // --- Summary ---
     if (report.issues.length > 0) {
         warn(`⚠️ ${report.issues.length} issue(s) detected:`);
@@ -360,6 +370,11 @@ export {
 
 // D365 iframe support - auto-detect and expose library
 if (typeof window !== 'undefined') {
+    // Start the theme guard as soon as the bundle loads, not only when a form calls init()
+    try {
+        startThemeGuard(getTargetDocument());
+    } catch { /* cross-origin or no DOM yet */ }
+
     // Create the library object
     const libraryObject = {
         init,

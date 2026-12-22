@@ -22,7 +22,7 @@ export { DatePickerFluentUi } from './DatePickerFluentUi';
 export { CheckboxFluentUi } from './CheckboxFluentUi';
 export { TableFluentUi } from './TableFluentUi';
 export { InputFluentUi } from './InputFluentUi';
-export { DropdownFluentUi } from './DropdownFluentUi';
+export { DropdownFluentUi, normalizeDropdownOptions, resolveDropdownValues } from './DropdownFluentUi';
 export { AddressLookupFluentUi } from './AddressLookupFluentUi';
 export { LookupFluentUi } from './LookupFluentUi';
 export { FileUploadFluentUi } from './FileUploadFluentUi';

@@ -10,6 +10,7 @@ import type { LookupOptions, LookupResult, EntityMetadata, PreFilter } from './L
 import type { TableColumn } from '../Modal/Modal.types';
 import { UILIB } from '../Logger/Logger';
 import { getD365ApiMode } from '../../utils/dom';
+import { optionsFromXrmOptionSet } from '../../utils/option-set';
 import { fetchEntityMetadata as directFetchMeta, retrieveMultipleRecords as directRetrieve, fetchOptionSet as directFetchOptionSet } from '../../utils/d365-web-api';
 
 // Metadata cache to avoid repeated API calls
@@ -653,11 +654,9 @@ async function fetchOptionSetValues(
       const Xrm = (window as any).Xrm;
       const attribute = await Xrm.Utility.getEntityMetadata(entityName, [attributeName]);
       const attrMeta = attribute.Attributes._collection[attributeName];
-      if (attrMeta?.OptionSet?.Options) {
-        return attrMeta.OptionSet.Options.map((o: any) => ({
-          label: o.Label,
-          value: o.Value.toString()
-        }));
+      const xrmOptions = optionsFromXrmOptionSet(attrMeta?.OptionSet);
+      if (xrmOptions.length) {
+        return xrmOptions.map(o => ({ label: o.label, value: String(o.value) }));
       }
     } catch (error) {
       console.debug(...UILIB, `[Lookup] Could not fetch option set ${entityName}.${attributeName} via Xrm:`, error);
