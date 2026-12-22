@@ -475,7 +475,7 @@ interface TableColumn {
 **Built-in features (no configuration needed):**
 - Click column headers to sort
 - Right-click header to Filter (Equals, Contains, Greater Than, etc.)
-- Right-click header to Group By
+- Right-click header to Group By (a group header checkbox selects every selectable row in the group; the arrow expands or collapses it)
 - Right-click header to Show/Hide Columns
 - Select All checkbox (respects `isRowSelectable`)
 - HTML rendering in cell values (auto-detected)
@@ -494,7 +494,23 @@ isRowSelectable: (row) => row.status === 'Active'
 // Disabled rows: 50% opacity, grayed checkbox, "not-allowed" cursor
 ```
 
-**Extra properties:** `tableColumns`, `data`, `selectionMode` (`'none'` | `'single'` | `'multiple'`), `onRowSelect`, `onRowDoubleClick`, `isRowSelectable`
+**Initial grouping:**
+
+```javascript
+{
+  id: 'linesTable', type: 'table', selectionMode: 'multiple',
+  groupBy: 'category',   // row property to group by when the table first renders
+  tableColumns: [
+    { id: 'name', header: 'Name' },
+    { id: 'category', header: 'Category', visible: false }  // the grouped column can be hidden
+  ],
+  data: rows
+}
+```
+
+Groups are sorted A–Z and keep the row order within each group. Users can still change or clear the grouping from the header menu.
+
+**Extra properties:** `tableColumns`, `data`, `selectionMode` (`'none'` | `'single'` | `'multiple'`), `onRowSelect`, `onRowDoubleClick`, `isRowSelectable`, `groupBy`
 
 ---
 

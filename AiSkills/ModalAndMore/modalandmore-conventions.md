@@ -10,7 +10,7 @@
 A professional UI component library for Dynamics 365 CE providing Toast notifications, Modal dialogs, Lookups, Tables, and more with native Fluent UI v9 styling through a simple vanilla JavaScript API.
 
 **Namespace:** `window.uiLib` (primary) or `window.err403` (backward compatibility)
-**Output:** Single minified JS bundle (~690KB, ~280KB gzipped) loaded as a D365 web resource.
+**Output:** Single minified JS bundle (~1.1MB, ~290KB gzipped) loaded as a D365 web resource.
 **Consumer API:** Vanilla JavaScript — React internals are hidden from the user.
 
 ### Components

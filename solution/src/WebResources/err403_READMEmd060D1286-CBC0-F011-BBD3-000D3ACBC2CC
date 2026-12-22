@@ -277,7 +277,7 @@ function onAccountTypeChange(executionContext) {
 See the library in action:
 
 - **Demo Page:** `https://[your-org].dynamics.com/WebResources/err403_/about.html` (Demo tab)
-- **Test Suite:** `https://[your-org].dynamics.com/WebResources/err403_/tests.html`
+- **Test Suite:** `https://[your-org].dynamics.com/WebResources/err403_/about.html` (Tests tab)
 
 ### AI Agent Helper
 
@@ -2757,9 +2757,7 @@ console.debug('CSS loaded:', health.cssLoaded);
 
 ## Need Help?
 
-- 📖 [Complete Test Suite](demo/tests.html) - See all features in action
-- 🎨 [Live Demo](demo/demo.html) - Interactive examples
-- 📝 [Testing Guide](TESTING.md) - How to test in your environment
+- 📖 Documentation, live demo and test suite: [pages/about.html](pages/about.html) (run `npm run dev`), or `err403_/about.html` in Dynamics 365 after importing the solution
 
 ---
 
@@ -2784,8 +2782,8 @@ npm run dev
 # Build for production
 npm run build
 
-# Build D365 solution package
-npm run build-solution
+# Build and pack the D365 solution (unmanaged and managed zips)
+npm run release
 ```
 
 ### Project Structure
@@ -2799,12 +2797,11 @@ npm run build-solution
 │   ├── utils/
 │   ├── types/
 │   └── index.ts
-├── demo/
-│   ├── demo.html
-│   └── tests.html
+├── pages/
+│   └── about.html        # Documentation, demo and tests
 ├── solution/
-│   └── WebResources/
-└── dist/
+│   └── src/WebResources/
+└── release/
     └── ui-lib.min.js
 ```
 

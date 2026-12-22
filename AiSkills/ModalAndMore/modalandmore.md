@@ -13,15 +13,8 @@ If the user says no, ask them to navigate to the correct project or explain what
 
 ## Step 2: Read the Conventions
 
-Read the ModalAndMore conventions file. Look for it in these locations (in order):
-
-1. `.claude/modalandmore-conventions.md` (project-specific)
-2. `~/.claude/modalandmore-conventions.md` (global)
-
-If not found, inform the user they need to install ModalAndMore AI Skills:
-```
-bash AiSkills/ModalAndMore/scripts/install.sh
-```
+Read `modalandmore-conventions.md` in this skill's folder, and the reference files listed in
+`SKILL.md` that cover the components you need.
 
 ## Step 3: Ask What They Need
 

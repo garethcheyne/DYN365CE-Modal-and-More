@@ -1,5 +1,10 @@
 ---
+name: modalandmore
+description: "Generate, modify and troubleshoot Dynamics 365 CE form code that uses the ModalAndMore uiLib library: toast notifications, modal dialogs, wizards, lookups, data tables, query builder, file upload, address lookup, field groups and logger. Use when code mentions uiLib, err403, D365 modals/toasts/lookups, field visibility or conditional required."
 applyTo: "**"
+metadata:
+  source: https://github.com/garethcheyne/DYN365CE-Modal-and-More
+  version: "2026.11.19"
 ---
 
 # UI Library for Dynamics 365 (`uiLib`)
@@ -10,7 +15,7 @@ applyTo: "**"
 **Purpose:** Generate, modify, and troubleshoot code that uses this UI component library for Microsoft Dynamics 365 CE.
 **Trigger phrases:** "toast notification", "modal dialog", "lookup", "D365 form", "uiLib", "err403", "wizard", "field visibility", "conditional required", "query builder", "data grid", "file upload", "address lookup"
 
-> **IMPORTANT:** Before generating any code using this library, read the relevant reference files in this `AiSkills/` directory. The library has strict API conventions — using wrong patterns will produce broken code.
+> **IMPORTANT:** Before generating any code using this library, read the relevant reference files in this skill's folder. The library has strict API conventions — using wrong patterns will produce broken code.
 
 ## What This Library Does
 
@@ -38,8 +43,9 @@ function onFormLoad(executionContext) {
 }
 ```
 
-**Output:** Single minified JS bundle (~690KB, ~280KB gzipped) loaded as a D365 web resource.
+**Output:** Single minified JS bundle (~1.1MB, ~290KB gzipped) loaded as a D365 web resource.
 **Consumer API:** Vanilla JavaScript — React internals are hidden from the user.
+**Troubleshooting:** run `uiLib.debug()` in the browser console for a full diagnostic snapshot (window chain, modals, toasts, overlays, detected issues).
 
 ## Critical Rules (Read Before Generating Code)
 
@@ -111,6 +117,8 @@ modal.getButton('submitBtn');
 | [FIELD_TYPES.md](FIELD_TYPES.md) | Every field type with config, examples, and value shapes |
 | [PATTERNS.md](PATTERNS.md) | Common integration patterns, D365 recipes, and real-world examples |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Internal structure, build system, component hierarchy, and dev workflow |
+| [modalandmore-conventions.md](modalandmore-conventions.md) | Full conventions: critical rules, button/field/modal patterns, common mistakes |
+| [modalandmore.md](modalandmore.md) | Guided interactive workflow (confirm project, ask what to build, propose, implement) |
 
 ## Quick Examples
 

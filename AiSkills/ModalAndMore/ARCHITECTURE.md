@@ -11,7 +11,7 @@ Internal structure, build system, component hierarchy, and development workflow.
 | User-facing API | Vanilla JavaScript / TypeScript | Simple, framework-agnostic consumption |
 | Internal rendering | React 19 + Fluent UI v9 | Native D365 look-and-feel |
 | Build | Vite + TypeScript + Rollup | Bundling and type generation |
-| Output | Single minified JS bundle | ~690KB (~280KB gzipped) + `.d.ts` |
+| Output | Single minified JS bundle | ~1.1MB (~290KB gzipped) + `.d.ts` |
 
 React and Fluent UI are **bundled inside** the library — consumers never see or interact with React.
 
@@ -21,11 +21,10 @@ React and Fluent UI are **bundled inside** the library — consumers never see o
 
 | File | Description |
 |------|-------------|
-| `ui-lib.min.js` | Minified library bundle (~690KB) |
+| `ui-lib.min.js` | Minified library bundle (~1.1MB) |
 | `ui-lib.styles.css` | Compiled CSS styles |
 | `ui-lib.types.d.ts` | TypeScript definitions |
-| `demo.html` | Interactive demo page |
-| `tests.html` | Test suite page |
+| `about.html` | Documentation, demo and test suite (one page with tabs) |
 
 ---
 
@@ -207,7 +206,7 @@ Tracked in `package.json`, synced to D365 solution version. Releases via GitHub 
 4. Create React component in `src/components/FluentUi/` (if needed)
 5. Export from `src/components/FluentUi/index.ts`
 6. Import in `Modal.ts`
-7. Update docs: README.md, copilot-instructions.md, AiSkills/
+7. Update docs in the library repo (README.md, copilot-instructions.md) and this skill
 
 ---
 
@@ -222,8 +221,7 @@ Tracked in `package.json`, synced to D365 solution version. Releases via GitHub 
 
 ## Testing
 
-- **Demo page:** `npm run dev` → http://localhost:5177/pages/demo.html
-- **Test suite:** http://localhost:5177/pages/tests.html
+- **Demo and test suite:** `npm run dev` opens `/pages/about.html` (Demo and Tests tabs)
 - Tests are interactive browser-based — no Jest/Vitest unit tests
 - Demo page includes a "Builder" tab for visual modal construction (beta)
 
